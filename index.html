@@ -1,0 +1,1455 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>贪吃蛇 - 头像版</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            background: #1a242f;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            font-family: 'Courier New', monospace;
+            overflow: hidden;
+        }
+
+        #background-canvas {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100vw;
+            height: 100vh;
+            z-index: 1;
+            pointer-events: none;
+        }
+
+        #main-wrapper {
+            position: relative;
+            z-index: 2;
+            transform-origin: center center;
+        }
+
+        #game-container {
+            position: relative;
+            width: 1000px;
+            height: 900px;
+        }
+
+        #game-canvas {
+            position: absolute;
+            top: 100px;
+            left: 100px;
+            width: 800px;
+            height: 640px;
+            border-radius: 10px;
+        }
+
+        #scanline-overlay {
+            position: absolute;
+            top: 100px;
+            left: 100px;
+            width: 800px;
+            height: 640px;
+            z-index: 3;
+            pointer-events: none;
+            border-radius: 10px;
+        }
+
+        #settings-modal {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100vw;
+            height: 100vh;
+            background: rgba(0, 0, 0, 0.5);
+            backdrop-filter: blur(12px);
+            display: none;
+            justify-content: center;
+            align-items: center;
+            z-index: 100;
+        }
+
+        .modal-content {
+            background: linear-gradient(135deg, rgba(52, 73, 94, 0.9), rgba(44, 62, 80, 0.9));
+            padding: 40px;
+            border-radius: 20px;
+            text-align: center;
+            box-shadow: 0 20px 40px rgba(0, 0, 0, 0.3);
+        }
+
+        .modal-content h2 {
+            color: #ecf0f1;
+            margin-bottom: 30px;
+            font-size: 24px;
+        }
+
+        .difficulty-buttons {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 15px;
+            margin-bottom: 30px;
+        }
+
+        .difficulty-btn {
+            padding: 15px 25px;
+            border: none;
+            border-radius: 10px;
+            background: #34495e;
+            color: #ecf0f1;
+            font-size: 16px;
+            cursor: pointer;
+            transition: all 0.3s ease;
+        }
+
+        .difficulty-btn:hover {
+            background: #4a6741;
+            transform: translateY(-2px);
+        }
+
+        .difficulty-btn.active {
+            background: #2ecc71;
+            color: white;
+        }
+
+        .close-btn {
+            padding: 10px 20px;
+            border: none;
+            border-radius: 8px;
+            background: #e74c3c;
+            color: white;
+            font-size: 14px;
+            cursor: pointer;
+        }
+
+        #game-over-panel {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            z-index: 10;
+            display: none;
+        }
+
+        #orientation-prompt {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100vw;
+            height: 100vh;
+            background: #1a242f;
+            display: none;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            z-index: 1000;
+            color: #ecf0f1;
+            text-align: center;
+        }
+
+        #orientation-prompt svg {
+            width: 80px;
+            height: 80px;
+            margin-bottom: 20px;
+            animation: rotate 2s infinite linear;
+        }
+
+        @keyframes rotate {
+            from { transform: rotate(0deg); }
+            to { transform: rotate(360deg); }
+        }
+
+        @media (orientation: portrait) and (max-width: 1024px) {
+            #main-wrapper {
+                display: none;
+            }
+            #orientation-prompt {
+                display: flex;
+            }
+        }
+
+        .svg-button {
+            cursor: pointer;
+            user-select: none;
+        }
+
+        .svg-button:hover {
+            filter: brightness(1.1);
+        }
+
+        .svg-button.pressed {
+            filter: url(#inner-shadow);
+        }
+    </style>
+</head>
+<body>
+    <!-- 全屏背景Canvas -->
+    <canvas id="background-canvas"></canvas>
+    
+    <!-- 移动端横屏提示 -->
+    <div id="orientation-prompt">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <rect x="2" y="3" width="20" height="14" rx="2" ry="2"/>
+            <line x1="8" y1="21" x2="16" y2="21"/>
+            <line x1="12" y1="17" x2="12" y2="21"/>
+        </svg>
+        <h2>为了获得最佳体验，请将手机横置</h2>
+    </div>
+
+    <!-- 主游戏容器 -->
+    <div id="main-wrapper">
+        <div id="game-container">
+            <!-- SVG游戏机将在这里动态生成 -->
+            
+            <!-- 游戏Canvas -->
+            <canvas id="game-canvas" width="800" height="640"></canvas>
+            
+            <!-- 扫描线覆盖层 -->
+            <div id="scanline-overlay"></div>
+            
+            <!-- 游戏结束面板 -->
+            <div id="game-over-panel"></div>
+        </div>
+    </div>
+
+    <!-- 设置模态框 -->
+    <div id="settings-modal">
+        <div class="modal-content">
+            <h2>难度设置</h2>
+            <div class="difficulty-buttons">
+                <button class="difficulty-btn" data-difficulty="beginner">入门 (慢速)</button>
+                <button class="difficulty-btn" data-difficulty="easy">简单 (中速)</button>
+                <button class="difficulty-btn active" data-difficulty="normal">普通 (快速)</button>
+                <button class="difficulty-btn" data-difficulty="hard">困难 (极速)</button>
+            </div>
+            <button class="close-btn" onclick="closeSettings()">关闭</button>
+        </div>
+    </div>
+
+    <script>
+        // 游戏常量
+        const GAME_CONFIG = {
+            CANVAS_WIDTH: 800,
+            CANVAS_HEIGHT: 640,
+            GRID_SIZE: 40,
+            DIFFICULTIES: {
+                beginner: { speed: 400, name: '入门 (慢速)' },
+                easy: { speed: 200, name: '简单 (中速)' },
+                normal: { speed: 120, name: '普通 (快速)' },
+                hard: { speed: 80, name: '困难 (极速)' }
+            }
+        };
+
+        // 游戏状态枚举
+        const GAME_STATES = {
+            LOADING: 'loading',
+            READY: 'ready',
+            COUNTDOWN: 'countdown',
+            PLAYING: 'playing',
+            PAUSED: 'paused',
+            GAME_OVER: 'game_over'
+        };
+
+        // 方向枚举
+        const DIRECTIONS = {
+            UP: { x: 0, y: -1 },
+            DOWN: { x: 0, y: 1 },
+            LEFT: { x: -1, y: 0 },
+            RIGHT: { x: 1, y: 0 }
+        };
+
+        // 图片资源配置
+        const ASSETS = {
+            snakeHeadImageSrc: 'pic/430104201808180211.jpg',
+            foodImageSrcs: [
+                'pic/210104201806253711.jpg', 'pic/421023201803107114.jpg', 'pic/430103201802020173.jpg',
+                'pic/430104201704090094.jpg', 'pic/430104201708220394.jpg', 'pic/430104201709180216.jpg',
+                'pic/430104201710100199.jpg', 'pic/430104201710250517.jpg', 'pic/430104201710270091.jpg',
+                'pic/430104201711030241.jpg', 'pic/430104201711030401.jpg', 'pic/430104201711170308.jpg',
+                'pic/430104201712030251.jpg', 'pic/430104201712060338.jpg', 'pic/430104201712290344.jpg',
+                'pic/430104201801070247.jpg', 'pic/430104201801110130.jpg', 'pic/430104201801200291.jpg',
+                'pic/43010420180209040X.jpg', 'pic/430104201802100348.jpg', 'pic/430104201802210408.jpg',
+                'pic/43010420180223029X.jpg', 'pic/430104201802280350.jpg', 'pic/430104201804110275.jpg',
+                'pic/43010420180428008X.jpg', 'pic/430104201805090077.jpg', 'pic/430104201805210112.jpg',
+                'pic/43010420180527006X.jpg', 'pic/430104201806090167.jpg', 'pic/430104201806280323.jpg',
+                'pic/430104201807040081.jpg', 'pic/430104201808050118.jpg', 'pic/430104201808130089.jpg',
+                'pic/430104201808220041.jpg', 'pic/430104201810050221.jpg', 'pic/430104201811190285.jpg',
+                'pic/430111201712050176.jpg', 'pic/430122201804190079.jpg', 'pic/43012420171211053X.jpg',
+                'pic/43012420180624028X.jpg', 'pic/430181201803280216.jpg', 'pic/430203201710230013.jpg',
+                'pic/430602201806090022.jpg', 'pic/430681201803300130.jpg', 'pic/430703201809150133.jpg',
+                'pic/430923201804160152.jpg', 'pic/431302201808090063.jpg', 'pic/431322201710310203.jpg'
+            ]
+        };
+
+        // 全局变量
+        let game;
+        let backgroundRenderer;
+        let gameRenderer;
+        let inputHandler;
+        let animationId;
+
+        // 主游戏类
+        class SnakeGame {
+            constructor() {
+                this.state = GAME_STATES.LOADING;
+                this.difficulty = 'normal';
+                this.score = 0;
+                this.highScore = parseInt(localStorage.getItem('snakeHighScore') || '0');
+                this.snake = [];
+                this.direction = DIRECTIONS.RIGHT;
+                this.nextDirection = DIRECTIONS.RIGHT;
+                this.food = null;
+                this.gameSpeed = GAME_CONFIG.DIFFICULTIES.normal.speed;
+                this.lastMoveTime = 0;
+                this.countdownValue = 3;
+                this.countdownStartTime = 0;
+                this.particles = [];
+                this.meteors = [];
+                this.spaceships = [];
+                this.floatingTexts = [];
+                this.screenShake = 0;
+                this.rainbowHue = 0;
+                this.smoothPositions = new Map();
+                
+                this.initializeGame();
+            }
+
+            initializeGame() {
+                // 初始化蛇的位置
+                this.snake = [
+                    { x: 5, y: 5, image: null },
+                    { x: 4, y: 5, image: null },
+                    { x: 3, y: 5, image: null }
+                ];
+                
+                // 初始化平滑位置
+                this.updateSmoothPositions();
+                
+                // 生成食物
+                this.generateFood();
+                
+                // 设置游戏状态为准备就绪
+                this.state = GAME_STATES.READY;
+            }
+
+            updateSmoothPositions() {
+                this.snake.forEach((segment, index) => {
+                    if (!this.smoothPositions.has(index)) {
+                        this.smoothPositions.set(index, { x: segment.x, y: segment.y });
+                    }
+                });
+            }
+
+            generateFood() {
+                let validPositions = [];
+                for (let x = 0; x < GAME_CONFIG.CANVAS_WIDTH / GAME_CONFIG.GRID_SIZE; x++) {
+                    for (let y = 0; y < GAME_CONFIG.CANVAS_HEIGHT / GAME_CONFIG.GRID_SIZE; y++) {
+                        let isOccupied = this.snake.some(segment => segment.x === x && segment.y === y);
+                        if (!isOccupied) {
+                            validPositions.push({ x, y });
+                        }
+                    }
+                }
+                
+                if (validPositions.length > 0) {
+                    const randomPos = validPositions[Math.floor(Math.random() * validPositions.length)];
+                    const randomImage = ASSETS.foodImageSrcs[Math.floor(Math.random() * ASSETS.foodImageSrcs.length)];
+                    this.food = { x: randomPos.x, y: randomPos.y, image: randomImage };
+                }
+            }
+
+            startGame() {
+                if (this.state === GAME_STATES.READY || this.state === GAME_STATES.GAME_OVER) {
+                    this.state = GAME_STATES.COUNTDOWN;
+                    this.countdownValue = 3;
+                    this.countdownStartTime = Date.now();
+                    this.playSound('choose');
+                }
+            }
+
+            startCountdown() {
+                const elapsed = Date.now() - this.countdownStartTime;
+                if (elapsed >= 1000) {
+                    this.countdownValue--;
+                    this.countdownStartTime = Date.now();
+                    
+                    if (this.countdownValue <= 0) {
+                        this.state = GAME_STATES.PLAYING;
+                        this.lastMoveTime = Date.now();
+                    }
+                }
+            }
+
+            togglePause() {
+                if (this.state === GAME_STATES.PLAYING) {
+                    this.state = GAME_STATES.PAUSED;
+                } else if (this.state === GAME_STATES.PAUSED) {
+                    this.state = GAME_STATES.PLAYING;
+                    this.lastMoveTime = Date.now();
+                }
+                this.playSound('choose');
+            }
+
+            setDirection(newDirection) {
+                // 防止反向移动
+                if (this.state === GAME_STATES.PLAYING) {
+                    // 检查是否是相反方向
+                    const isOpposite = (
+                        (this.direction === DIRECTIONS.UP && newDirection === DIRECTIONS.DOWN) ||
+                        (this.direction === DIRECTIONS.DOWN && newDirection === DIRECTIONS.UP) ||
+                        (this.direction === DIRECTIONS.LEFT && newDirection === DIRECTIONS.RIGHT) ||
+                        (this.direction === DIRECTIONS.RIGHT && newDirection === DIRECTIONS.LEFT)
+                    );
+                    
+                    if (!isOpposite) {
+                        this.nextDirection = newDirection;
+                    }
+                }
+            }
+
+            update(currentTime) {
+                this.updateRainbow();
+                this.updateParticles();
+                this.updateMeteors();
+                this.updateSpaceships();
+                this.updateFloatingTexts();
+                this.updateScreenShake();
+                this.updateSmoothMovement();
+
+                if (this.state === GAME_STATES.COUNTDOWN) {
+                    this.startCountdown();
+                } else if (this.state === GAME_STATES.PLAYING) {
+                    if (currentTime - this.lastMoveTime >= this.gameSpeed) {
+                        this.moveSnake();
+                        this.lastMoveTime = currentTime;
+                    }
+                }
+            }
+
+            updateRainbow() {
+                this.rainbowHue = (this.rainbowHue + 2) % 360;
+            }
+
+            updateSmoothMovement() {
+                const lerpFactor = 0.15;
+                this.snake.forEach((segment, index) => {
+                    const smooth = this.smoothPositions.get(index);
+                    if (smooth) {
+                        smooth.x += (segment.x - smooth.x) * lerpFactor;
+                        smooth.y += (segment.y - smooth.y) * lerpFactor;
+                    }
+                });
+            }
+
+            moveSnake() {
+                this.direction = this.nextDirection;
+                
+                const head = { ...this.snake[0] };
+                head.x += this.direction.x;
+                head.y += this.direction.y;
+
+                // 检查碰撞
+                if (this.checkCollision(head)) {
+                    this.gameOver();
+                    return;
+                }
+
+                // 检查是否吃到食物
+                let ateFood = false;
+                if (head.x === this.food.x && head.y === this.food.y) {
+                    this.eatFood();
+                    head.image = this.food.image;
+                    ateFood = true;
+                }
+
+                // 添加新头部
+                this.snake.unshift(head);
+                
+                // 如果没有吃到食物，移除尾部
+                if (!ateFood) {
+                    this.snake.pop();
+                    this.smoothPositions.delete(this.snake.length);
+                }
+                
+                this.updateSmoothPositions();
+                
+                // 添加粒子效果
+                this.addParticles(head.x * GAME_CONFIG.GRID_SIZE + GAME_CONFIG.GRID_SIZE / 2,
+                                head.y * GAME_CONFIG.GRID_SIZE + GAME_CONFIG.GRID_SIZE / 2);
+            }
+
+            checkCollision(head) {
+                // 检查墙壁碰撞
+                if (head.x < 0 || head.x >= GAME_CONFIG.CANVAS_WIDTH / GAME_CONFIG.GRID_SIZE ||
+                    head.y < 0 || head.y >= GAME_CONFIG.CANVAS_HEIGHT / GAME_CONFIG.GRID_SIZE) {
+                    return true;
+                }
+
+                // 检查自身碰撞
+                return this.snake.some(segment => segment.x === head.x && segment.y === head.y);
+            }
+
+            eatFood() {
+                this.score++;
+                this.addFloatingText('+1', this.food.x * GAME_CONFIG.GRID_SIZE + GAME_CONFIG.GRID_SIZE / 2,
+                                   this.food.y * GAME_CONFIG.GRID_SIZE + GAME_CONFIG.GRID_SIZE / 2);
+                this.generateFood();
+                this.playSound('eat');
+                
+                // 更新最高分
+                if (this.score > this.highScore) {
+                    this.highScore = this.score;
+                    localStorage.setItem('snakeHighScore', this.highScore.toString());
+                }
+            }
+
+            gameOver() {
+                this.state = GAME_STATES.GAME_OVER;
+                this.screenShake = 10;
+                this.playSound('boom');
+                
+                // 显示游戏结束面板
+                setTimeout(() => {
+                    this.showGameOverPanel();
+                }, 500);
+            }
+
+            restart() {
+                this.score = 0;
+                this.snake = [
+                    { x: 5, y: 5, image: null },
+                    { x: 4, y: 5, image: null },
+                    { x: 3, y: 5, image: null }
+                ];
+                this.direction = DIRECTIONS.RIGHT;
+                this.nextDirection = DIRECTIONS.RIGHT;
+                this.particles = [];
+                this.meteors = [];
+                this.spaceships = [];
+                this.floatingTexts = [];
+                this.smoothPositions.clear();
+                this.updateSmoothPositions();
+                this.generateFood();
+                this.hideGameOverPanel();
+                this.startGame();
+            }
+
+            setDifficulty(difficulty) {
+                this.difficulty = difficulty;
+                this.gameSpeed = GAME_CONFIG.DIFFICULTIES[difficulty].speed;
+            }
+
+            // 粒子系统
+            addParticles(x, y) {
+                for (let i = 0; i < 5; i++) {
+                    this.particles.push({
+                        x: x,
+                        y: y,
+                        vx: (Math.random() - 0.5) * 4,
+                        vy: (Math.random() - 0.5) * 4,
+                        life: 1.0,
+                        decay: 0.02,
+                        size: Math.random() * 3 + 1,
+                        hue: this.rainbowHue
+                    });
+                }
+            }
+
+            updateParticles() {
+                this.particles = this.particles.filter(particle => {
+                    particle.x += particle.vx;
+                    particle.y += particle.vy;
+                    particle.life -= particle.decay;
+                    particle.size *= 0.98;
+                    return particle.life > 0;
+                });
+            }
+
+            // 流星系统
+            addMeteor() {
+                if (Math.random() < 0.002) {
+                    this.meteors.push({
+                        x: Math.random() * GAME_CONFIG.CANVAS_WIDTH,
+                        y: -50,
+                        vx: (Math.random() - 0.5) * 2,
+                        vy: Math.random() * 3 + 2,
+                        life: 1.0,
+                        decay: 0.005,
+                        trail: []
+                    });
+                }
+            }
+
+            updateMeteors() {
+                this.addMeteor();
+                this.meteors = this.meteors.filter(meteor => {
+                    meteor.trail.push({ x: meteor.x, y: meteor.y });
+                    if (meteor.trail.length > 10) meteor.trail.shift();
+                    
+                    meteor.x += meteor.vx;
+                    meteor.y += meteor.vy;
+                    meteor.life -= meteor.decay;
+                    
+                    return meteor.life > 0 && meteor.y < GAME_CONFIG.CANVAS_HEIGHT + 50;
+                });
+            }
+
+            // 飞船系统
+            addSpaceship() {
+                if (Math.random() < 0.001) {
+                    this.spaceships.push({
+                        x: -100,
+                        y: Math.random() * (GAME_CONFIG.CANVAS_HEIGHT - 100) + 50,
+                        vx: Math.random() * 1 + 0.5,
+                        vy: (Math.random() - 0.5) * 0.5,
+                        life: 1.0,
+                        decay: 0.002,
+                        particles: []
+                    });
+                }
+            }
+
+            updateSpaceships() {
+                this.addSpaceship();
+                this.spaceships = this.spaceships.filter(ship => {
+                    // 添加尾焰粒子
+                    if (Math.random() < 0.3) {
+                        ship.particles.push({
+                            x: ship.x - 20,
+                            y: ship.y + (Math.random() - 0.5) * 10,
+                            vx: -Math.random() * 2 - 1,
+                            vy: (Math.random() - 0.5) * 2,
+                            life: 1.0,
+                            decay: 0.05,
+                            size: Math.random() * 2 + 1
+                        });
+                    }
+                    
+                    // 更新尾焰粒子
+                    ship.particles = ship.particles.filter(particle => {
+                        particle.x += particle.vx;
+                        particle.y += particle.vy;
+                        particle.life -= particle.decay;
+                        return particle.life > 0;
+                    });
+                    
+                    ship.x += ship.vx;
+                    ship.y += ship.vy;
+                    ship.life -= ship.decay;
+                    
+                    return ship.life > 0 && ship.x < GAME_CONFIG.CANVAS_WIDTH + 100;
+                });
+            }
+
+            // 浮动文字系统
+            addFloatingText(text, x, y) {
+                this.floatingTexts.push({
+                    text: text,
+                    x: x,
+                    y: y,
+                    vy: -1,
+                    life: 1.0,
+                    decay: 0.02,
+                    size: 20
+                });
+            }
+
+            updateFloatingTexts() {
+                this.floatingTexts = this.floatingTexts.filter(text => {
+                    text.y += text.vy;
+                    text.life -= text.decay;
+                    return text.life > 0;
+                });
+            }
+
+            // 屏幕震动
+            updateScreenShake() {
+                if (this.screenShake > 0) {
+                    this.screenShake *= 0.9;
+                    if (this.screenShake < 0.1) this.screenShake = 0;
+                }
+            }
+
+            // 音效播放（占位符）
+            playSound(soundName) {
+                // 音效占位符 - 实际项目中会播放对应的音频文件
+                console.log(`Playing sound: ${soundName}`);
+            }
+
+            // 游戏结束面板
+            showGameOverPanel() {
+                const panel = document.getElementById('game-over-panel');
+                panel.innerHTML = this.createGameOverSVG();
+                panel.style.display = 'block';
+            }
+
+            hideGameOverPanel() {
+                const panel = document.getElementById('game-over-panel');
+                panel.style.display = 'none';
+            }
+
+            createGameOverSVG() {
+                return `
+                    <svg width="450" height="300" viewBox="0 0 450 300">
+                        <defs>
+                            <filter id="drop-shadow" x="-20%" y="-20%" width="140%" height="140%">
+                                <feDropShadow dx="0" dy="4" stdDeviation="8" flood-color="rgba(0,0,0,0.3)"/>
+                            </filter>
+                        </defs>
+                        <rect x="0" y="0" width="450" height="300" rx="20" fill="#34495e" filter="url(#drop-shadow)"/>
+                        <text x="225" y="60" text-anchor="middle" fill="#e74c3c" font-size="32" font-weight="bold">游戏结束</text>
+                        <text x="225" y="120" text-anchor="middle" fill="#ecf0f1" font-size="20">得分: <tspan fill="#f1c40f">${this.score}</tspan></text>
+                        <text x="225" y="150" text-anchor="middle" fill="#ecf0f1" font-size="20">最高分: <tspan fill="#f1c40f">${this.highScore}</tspan></text>
+                        <rect x="150" y="200" width="150" height="50" rx="10" fill="#2ecc71" class="svg-button" onclick="game.restart()"/>
+                        <text x="225" y="230" text-anchor="middle" fill="white" font-size="18" pointer-events="none">再玩一局</text>
+                    </svg>
+                `;
+            }
+        }
+
+        // 背景渲染器类
+        class BackgroundRenderer {
+            constructor() {
+                this.canvas = document.getElementById('background-canvas');
+                this.ctx = this.canvas.getContext('2d');
+                this.stars = [];
+                this.initializeCanvas();
+                this.generateStars();
+            }
+
+            initializeCanvas() {
+                this.canvas.width = window.innerWidth;
+                this.canvas.height = window.innerHeight;
+            }
+
+            generateStars() {
+                this.stars = [];
+                const starCount = 300;
+                
+                for (let i = 0; i < starCount; i++) {
+                    this.stars.push({
+                        x: Math.random() * this.canvas.width,
+                        y: Math.random() * this.canvas.height,
+                        size: Math.random() * 2 + 0.5,
+                        speed: Math.random() * 0.5 + 0.1,
+                        layer: Math.floor(Math.random() * 3),
+                        twinkle: Math.random() < 0.3,
+                        twinklePhase: Math.random() * Math.PI * 2,
+                        twinkleSpeed: Math.random() * 0.02 + 0.01
+                    });
+                }
+            }
+
+            render() {
+                // 清除画布
+                this.ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
+                
+                // 绘制径向渐变背景
+                const gradient = this.ctx.createRadialGradient(
+                    this.canvas.width / 2, this.canvas.height / 2, 0,
+                    this.canvas.width / 2, this.canvas.height / 2, Math.max(this.canvas.width, this.canvas.height) / 2
+                );
+                gradient.addColorStop(0, '#483D8B');
+                gradient.addColorStop(1, '#191970');
+                
+                this.ctx.fillStyle = gradient;
+                this.ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
+                
+                // 绘制星星
+                this.stars.forEach(star => {
+                    // 视差滚动
+                    star.y += star.speed * (star.layer + 1);
+                    if (star.y > this.canvas.height) {
+                        star.y = -5;
+                        star.x = Math.random() * this.canvas.width;
+                    }
+                    
+                    // 闪烁效果
+                    let alpha = 1;
+                    if (star.twinkle) {
+                        star.twinklePhase += star.twinkleSpeed;
+                        alpha = 0.3 + 0.7 * (Math.sin(star.twinklePhase) + 1) / 2;
+                    }
+                    
+                    this.ctx.save();
+                    this.ctx.globalAlpha = alpha;
+                    this.ctx.fillStyle = 'white';
+                    this.ctx.beginPath();
+                    this.ctx.arc(star.x, star.y, star.size, 0, Math.PI * 2);
+                    this.ctx.fill();
+                    this.ctx.restore();
+                });
+            }
+
+            resize() {
+                this.initializeCanvas();
+                this.generateStars();
+            }
+        }
+
+        // 游戏渲染器类
+        class GameRenderer {
+            constructor() {
+                this.canvas = document.getElementById('game-canvas');
+                this.ctx = this.canvas.getContext('2d');
+                this.images = new Map();
+                this.loadImages();
+            }
+
+            async loadImages() {
+                // 创建占位符图像
+                const createPlaceholderImage = (color, text) => {
+                    const canvas = document.createElement('canvas');
+                    canvas.width = 40;
+                    canvas.height = 40;
+                    const ctx = canvas.getContext('2d');
+                    
+                    ctx.fillStyle = color;
+                    ctx.fillRect(0, 0, 40, 40);
+                    ctx.fillStyle = 'white';
+                    ctx.font = '12px Arial';
+                    ctx.textAlign = 'center';
+                    ctx.fillText(text, 20, 25);
+                    
+                    return canvas;
+                };
+
+                // 创建蛇头占位符
+                this.images.set(ASSETS.snakeHeadImageSrc, createPlaceholderImage('#e74c3c', '蛇'));
+                
+                // 创建食物占位符
+                ASSETS.foodImageSrcs.forEach((src, index) => {
+                    this.images.set(src, createPlaceholderImage('#2ecc71', (index + 1).toString()));
+                });
+            }
+
+            render() {
+                // 清除画布
+                this.ctx.clearRect(0, 0, GAME_CONFIG.CANVAS_WIDTH, GAME_CONFIG.CANVAS_HEIGHT);
+                
+                // 应用屏幕震动
+                if (game.screenShake > 0) {
+                    this.ctx.save();
+                    this.ctx.translate(
+                        (Math.random() - 0.5) * game.screenShake,
+                        (Math.random() - 0.5) * game.screenShake
+                    );
+                }
+                
+                // 绘制科技感网格
+                this.drawGrid();
+                
+                // 绘制流星
+                this.drawMeteors();
+                
+                // 绘制飞船
+                this.drawSpaceships();
+                
+                // 绘制食物
+                this.drawFood();
+                
+                // 绘制蛇
+                this.drawSnake();
+                
+                // 绘制粒子
+                this.drawParticles();
+                
+                // 绘制浮动文字
+                this.drawFloatingTexts();
+                
+                // 绘制UI
+                this.drawUI();
+                
+                // 绘制游戏状态覆盖层
+                this.drawGameStateOverlay();
+                
+                if (game.screenShake > 0) {
+                    this.ctx.restore();
+                }
+            }
+
+            drawGrid() {
+                this.ctx.strokeStyle = 'rgba(0, 255, 255, 0.1)';
+                this.ctx.lineWidth = 1;
+                this.ctx.shadowColor = 'cyan';
+                this.ctx.shadowBlur = 2;
+                
+                // 垂直线
+                for (let x = 0; x <= GAME_CONFIG.CANVAS_WIDTH; x += GAME_CONFIG.GRID_SIZE) {
+                    this.ctx.beginPath();
+                    this.ctx.moveTo(x, 0);
+                    this.ctx.lineTo(x, GAME_CONFIG.CANVAS_HEIGHT);
+                    this.ctx.stroke();
+                }
+                
+                // 水平线
+                for (let y = 0; y <= GAME_CONFIG.CANVAS_HEIGHT; y += GAME_CONFIG.GRID_SIZE) {
+                    this.ctx.beginPath();
+                    this.ctx.moveTo(0, y);
+                    this.ctx.lineTo(GAME_CONFIG.CANVAS_WIDTH, y);
+                    this.ctx.stroke();
+                }
+                
+                this.ctx.shadowBlur = 0;
+            }
+
+            drawSnake() {
+                game.snake.forEach((segment, index) => {
+                    const smoothPos = game.smoothPositions.get(index);
+                    if (!smoothPos) return;
+                    
+                    const x = smoothPos.x * GAME_CONFIG.GRID_SIZE;
+                    const y = smoothPos.y * GAME_CONFIG.GRID_SIZE;
+                    
+                    this.ctx.save();
+                    
+                    if (index === 0) {
+                        // 绘制蛇头
+                        const image = this.images.get(ASSETS.snakeHeadImageSrc);
+                        if (image) {
+                            // 彩虹描边
+                            this.ctx.strokeStyle = `hsl(${game.rainbowHue}, 100%, 50%)`;
+                            this.ctx.lineWidth = 3;
+                            this.ctx.beginPath();
+                            this.ctx.arc(x + GAME_CONFIG.GRID_SIZE / 2, y + GAME_CONFIG.GRID_SIZE / 2, 
+                                       GAME_CONFIG.GRID_SIZE / 2, 0, Math.PI * 2);
+                            this.ctx.stroke();
+                            
+                            // 绘制头像
+                            this.ctx.beginPath();
+                            this.ctx.arc(x + GAME_CONFIG.GRID_SIZE / 2, y + GAME_CONFIG.GRID_SIZE / 2, 
+                                       GAME_CONFIG.GRID_SIZE / 2 - 2, 0, Math.PI * 2);
+                            this.ctx.clip();
+                            this.ctx.drawImage(image, x + 2, y + 2, GAME_CONFIG.GRID_SIZE - 4, GAME_CONFIG.GRID_SIZE - 4);
+                        }
+                    } else {
+                        // 绘制蛇身
+                        const image = segment.image ? this.images.get(segment.image) : null;
+                        if (image) {
+                            this.ctx.beginPath();
+                            this.ctx.arc(x + GAME_CONFIG.GRID_SIZE / 2, y + GAME_CONFIG.GRID_SIZE / 2, 
+                                       GAME_CONFIG.GRID_SIZE / 2, 0, Math.PI * 2);
+                            this.ctx.clip();
+                            this.ctx.drawImage(image, x, y, GAME_CONFIG.GRID_SIZE, GAME_CONFIG.GRID_SIZE);
+                        }
+                    }
+                    
+                    this.ctx.restore();
+                });
+            }
+
+            drawFood() {
+                if (game.food) {
+                    const x = game.food.x * GAME_CONFIG.GRID_SIZE;
+                    const y = game.food.y * GAME_CONFIG.GRID_SIZE;
+                    const image = this.images.get(game.food.image);
+                    
+                    if (image) {
+                        this.ctx.save();
+                        this.ctx.beginPath();
+                        this.ctx.arc(x + GAME_CONFIG.GRID_SIZE / 2, y + GAME_CONFIG.GRID_SIZE / 2, 
+                                   GAME_CONFIG.GRID_SIZE / 2, 0, Math.PI * 2);
+                        this.ctx.clip();
+                        this.ctx.drawImage(image, x, y, GAME_CONFIG.GRID_SIZE, GAME_CONFIG.GRID_SIZE);
+                        this.ctx.restore();
+                    }
+                }
+            }
+
+            drawParticles() {
+                game.particles.forEach(particle => {
+                    this.ctx.save();
+                    this.ctx.globalAlpha = particle.life;
+                    this.ctx.fillStyle = `hsl(${particle.hue}, 100%, 50%)`;
+                    this.ctx.beginPath();
+                    this.ctx.arc(particle.x, particle.y, particle.size, 0, Math.PI * 2);
+                    this.ctx.fill();
+                    this.ctx.restore();
+                });
+            }
+
+            drawMeteors() {
+                game.meteors.forEach(meteor => {
+                    this.ctx.save();
+                    this.ctx.globalAlpha = meteor.life;
+                    
+                    // 绘制拖尾
+                    if (meteor.trail.length > 1) {
+                        this.ctx.strokeStyle = 'rgba(255, 255, 255, 0.8)';
+                        this.ctx.lineWidth = 2;
+                        this.ctx.beginPath();
+                        this.ctx.moveTo(meteor.trail[0].x, meteor.trail[0].y);
+                        for (let i = 1; i < meteor.trail.length; i++) {
+                            this.ctx.lineTo(meteor.trail[i].x, meteor.trail[i].y);
+                        }
+                        this.ctx.stroke();
+                    }
+                    
+                    // 绘制流星体
+                    this.ctx.fillStyle = 'white';
+                    this.ctx.beginPath();
+                    this.ctx.arc(meteor.x, meteor.y, 3, 0, Math.PI * 2);
+                    this.ctx.fill();
+                    
+                    this.ctx.restore();
+                });
+            }
+
+            drawSpaceships() {
+                game.spaceships.forEach(ship => {
+                    this.ctx.save();
+                    this.ctx.globalAlpha = ship.life;
+                    
+                    // 绘制尾焰粒子
+                    ship.particles.forEach(particle => {
+                        this.ctx.save();
+                        this.ctx.globalAlpha = particle.life * ship.life;
+                        this.ctx.fillStyle = `hsl(${30 + Math.random() * 60}, 100%, 50%)`;
+                        this.ctx.beginPath();
+                        this.ctx.arc(particle.x, particle.y, particle.size, 0, Math.PI * 2);
+                        this.ctx.fill();
+                        this.ctx.restore();
+                    });
+                    
+                    // 绘制飞船
+                    this.ctx.fillStyle = '#bdc3c7';
+                    this.ctx.beginPath();
+                    this.ctx.moveTo(ship.x + 20, ship.y);
+                    this.ctx.lineTo(ship.x, ship.y - 5);
+                    this.ctx.lineTo(ship.x - 10, ship.y);
+                    this.ctx.lineTo(ship.x, ship.y + 5);
+                    this.ctx.closePath();
+                    this.ctx.fill();
+                    
+                    this.ctx.restore();
+                });
+            }
+
+            drawFloatingTexts() {
+                game.floatingTexts.forEach(text => {
+                    this.ctx.save();
+                    this.ctx.globalAlpha = text.life;
+                    this.ctx.fillStyle = '#2ecc71';
+                    this.ctx.font = `${text.size}px 'Courier New', monospace`;
+                    this.ctx.textAlign = 'center';
+                    this.ctx.fillText(text.text, text.x, text.y);
+                    this.ctx.restore();
+                });
+            }
+
+            drawUI() {
+                // 绘制分数背景
+                this.drawUIBackground(20, 20, 120, 40);
+                this.drawUIBackground(GAME_CONFIG.CANVAS_WIDTH - 140, 20, 120, 40);
+                
+                // 绘制分数文字
+                this.ctx.fillStyle = '#ecf0f1';
+                this.ctx.font = '18px "Courier New", monospace';
+                this.ctx.textAlign = 'left';
+                this.ctx.fillText(`分数: ${game.score}`, 30, 45);
+                
+                this.ctx.textAlign = 'right';
+                this.ctx.fillText(`最高: ${game.highScore}`, GAME_CONFIG.CANVAS_WIDTH - 30, 45);
+            }
+
+            drawUIBackground(x, y, width, height) {
+                this.ctx.save();
+                this.ctx.fillStyle = 'rgba(0, 0, 0, 0.4)';
+                this.ctx.beginPath();
+                this.ctx.roundRect(x, y, width, height, 10);
+                this.ctx.fill();
+                this.ctx.restore();
+            }
+
+            drawGameStateOverlay() {
+                if (game.state === GAME_STATES.READY) {
+                    this.drawOverlay('rgba(0, 0, 0, 0.7)');
+                    this.drawCenteredText('贪吃蛇 - 头像版', 36, '#ecf0f1', -30);
+                    this.drawCenteredText('按空格键开始游戏', 18, '#bdc3c7', 20);
+                } else if (game.state === GAME_STATES.COUNTDOWN) {
+                    this.drawOverlay('rgba(0, 0, 0, 0.5)');
+                    this.drawCountdown();
+                } else if (game.state === GAME_STATES.PAUSED) {
+                    this.drawOverlay('rgba(0, 0, 0, 0.7)');
+                    this.drawCenteredText('|| 游戏暂停', 32, '#f39c12');
+                }
+            }
+
+            drawOverlay(color) {
+                this.ctx.fillStyle = color;
+                this.ctx.fillRect(0, 0, GAME_CONFIG.CANVAS_WIDTH, GAME_CONFIG.CANVAS_HEIGHT);
+            }
+
+            drawCenteredText(text, size, color, offsetY = 0) {
+                this.ctx.fillStyle = color;
+                this.ctx.font = `${size}px "Courier New", monospace`;
+                this.ctx.textAlign = 'center';
+                this.ctx.fillText(text, GAME_CONFIG.CANVAS_WIDTH / 2, GAME_CONFIG.CANVAS_HEIGHT / 2 + offsetY);
+            }
+
+            drawCountdown() {
+                if (game.countdownValue > 0) {
+                    const elapsed = Date.now() - game.countdownStartTime;
+                    const scale = 1 + (1000 - elapsed) / 1000 * 0.5;
+                    const alpha = 1 - elapsed / 1000;
+                    
+                    this.ctx.save();
+                    this.ctx.globalAlpha = alpha;
+                    this.ctx.fillStyle = '#e74c3c';
+                    this.ctx.font = `${64 * scale}px "Courier New", monospace`;
+                    this.ctx.textAlign = 'center';
+                    this.ctx.fillText(game.countdownValue.toString(), 
+                                    GAME_CONFIG.CANVAS_WIDTH / 2, GAME_CONFIG.CANVAS_HEIGHT / 2);
+                    this.ctx.restore();
+                }
+            }
+        }
+
+        // 输入处理器类
+        class InputHandler {
+            constructor() {
+                this.setupKeyboardEvents();
+                this.setupTouchEvents();
+                this.setupButtonEvents();
+            }
+
+            setupKeyboardEvents() {
+                document.addEventListener('keydown', (e) => {
+                    switch (e.code) {
+                        case 'ArrowUp':
+                        case 'KeyW':
+                            e.preventDefault();
+                            game.setDirection(DIRECTIONS.UP);
+                            this.highlightDPadButton('up');
+                            break;
+                        case 'ArrowDown':
+                        case 'KeyS':
+                            e.preventDefault();
+                            game.setDirection(DIRECTIONS.DOWN);
+                            this.highlightDPadButton('down');
+                            break;
+                        case 'ArrowLeft':
+                        case 'KeyA':
+                            e.preventDefault();
+                            game.setDirection(DIRECTIONS.LEFT);
+                            this.highlightDPadButton('left');
+                            break;
+                        case 'ArrowRight':
+                        case 'KeyD':
+                            e.preventDefault();
+                            game.setDirection(DIRECTIONS.RIGHT);
+                            this.highlightDPadButton('right');
+                            break;
+                        case 'Space':
+                            e.preventDefault();
+                            if (game.state === GAME_STATES.READY || game.state === GAME_STATES.GAME_OVER) {
+                                game.startGame();
+                            } else if (game.state === GAME_STATES.PLAYING || game.state === GAME_STATES.PAUSED) {
+                                game.togglePause();
+                            }
+                            this.highlightButton('start-pause-button');
+                            break;
+                        case 'KeyP':
+                        case 'Escape':
+                            e.preventDefault();
+                            if (game.state === GAME_STATES.PLAYING || game.state === GAME_STATES.PAUSED) {
+                                game.togglePause();
+                            }
+                            break;
+                    }
+                });
+
+                document.addEventListener('keyup', (e) => {
+                    switch (e.code) {
+                        case 'ArrowUp':
+                        case 'KeyW':
+                            this.unhighlightDPadButton('up');
+                            break;
+                        case 'ArrowDown':
+                        case 'KeyS':
+                            this.unhighlightDPadButton('down');
+                            break;
+                        case 'ArrowLeft':
+                        case 'KeyA':
+                            this.unhighlightDPadButton('left');
+                            break;
+                        case 'ArrowRight':
+                        case 'KeyD':
+                            this.unhighlightDPadButton('right');
+                            break;
+                        case 'Space':
+                            this.unhighlightButton('start-pause-button');
+                            break;
+                    }
+                });
+            }
+
+            setupTouchEvents() {
+                // 触摸事件将在SVG创建后设置
+            }
+
+            setupButtonEvents() {
+                // 设置难度按钮事件
+                document.querySelectorAll('.difficulty-btn').forEach(btn => {
+                    btn.addEventListener('click', () => {
+                        document.querySelectorAll('.difficulty-btn').forEach(b => b.classList.remove('active'));
+                        btn.classList.add('active');
+                        game.setDifficulty(btn.dataset.difficulty);
+                        game.playSound('choose');
+                    });
+                });
+            }
+
+            highlightDPadButton(direction) {
+                const button = document.getElementById(`dpad-${direction}`);
+                if (button) {
+                    button.classList.add('pressed');
+                    button.style.fill = '#566573';
+                }
+            }
+
+            unhighlightDPadButton(direction) {
+                const button = document.getElementById(`dpad-${direction}`);
+                if (button) {
+                    button.classList.remove('pressed');
+                    button.style.fill = '#34495e';
+                }
+            }
+
+            highlightButton(buttonId) {
+                const button = document.getElementById(buttonId);
+                if (button) {
+                    button.classList.add('pressed');
+                }
+            }
+
+            unhighlightButton(buttonId) {
+                const button = document.getElementById(buttonId);
+                if (button) {
+                    button.classList.remove('pressed');
+                }
+            }
+        }
+
+        // SVG游戏机生成器
+        class GameMachineGenerator {
+            static generate() {
+                const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+                svg.setAttribute('width', '1000');
+                svg.setAttribute('height', '900');
+                svg.setAttribute('viewBox', '0 0 1000 900');
+                
+                // 添加滤镜定义
+                svg.innerHTML = `
+                    <defs>
+                        <linearGradient id="machineGradient" x1="0%" y1="0%" x2="0%" y2="100%">
+                            <stop offset="0%" style="stop-color:#80c6ff;stop-opacity:1" />
+                            <stop offset="100%" style="stop-color:#4a90e2;stop-opacity:1" />
+                        </linearGradient>
+                        <filter id="drop-shadow" x="-20%" y="-20%" width="140%" height="140%">
+                            <feDropShadow dx="0" dy="4" stdDeviation="4" flood-color="rgba(0,0,0,0.3)"/>
+                        </filter>
+                        <filter id="inner-shadow" x="-20%" y="-20%" width="140%" height="140%">
+                            <feOffset dx="0" dy="2"/>
+                            <feGaussianBlur stdDeviation="2" result="offset-blur"/>
+                            <feFlood flood-color="rgba(0,0,0,0.5)"/>
+                            <feComposite in2="offset-blur" operator="in"/>
+                        </filter>
+                    </defs>
+                    
+                    <!-- 游戏机主体 -->
+                    <rect x="0" y="0" width="1000" height="900" rx="50" fill="url(#machineGradient)" filter="url(#drop-shadow)"/>
+                    
+                    <!-- 屏幕边框 -->
+                    <rect x="80" y="80" width="840" height="680" rx="20" fill="#2c3e50" filter="url(#drop-shadow)"/>
+                    
+                    <!-- 屏幕内部 -->
+                    <rect x="100" y="100" width="800" height="640" rx="10" fill="#1a242f"/>
+                    
+                    <!-- 方向键 (D-Pad) -->
+                    <g id="dpad" transform="translate(150, 780)">
+                        <!-- 中心 -->
+                        <rect x="30" y="30" width="40" height="40" rx="5" fill="#34495e" filter="url(#drop-shadow)"/>
+                        <!-- 上 -->
+                        <rect id="dpad-up" x="40" y="0" width="20" height="40" rx="5" fill="#34495e" class="svg-button" filter="url(#drop-shadow)"/>
+                        <!-- 下 -->
+                        <rect id="dpad-down" x="40" y="60" width="20" height="40" rx="5" fill="#34495e" class="svg-button" filter="url(#drop-shadow)"/>
+                        <!-- 左 -->
+                        <rect id="dpad-left" x="0" y="40" width="40" height="20" rx="5" fill="#34495e" class="svg-button" filter="url(#drop-shadow)"/>
+                        <!-- 右 -->
+                        <rect id="dpad-right" x="60" y="40" width="40" height="20" rx="5" fill="#34495e" class="svg-button" filter="url(#drop-shadow)"/>
+                    </g>
+                    
+                    <!-- 功能键 -->
+                    <g id="function-buttons" transform="translate(750, 780)">
+                        <circle cx="50" cy="20" r="15" fill="#e74c3c" filter="url(#drop-shadow)"/>
+                        <circle cx="80" cy="50" r="15" fill="#f1c40f" filter="url(#drop-shadow)"/>
+                        <circle cx="50" cy="80" r="15" fill="#2ecc71" filter="url(#drop-shadow)"/>
+                        <circle cx="20" cy="50" r="15" fill="#3498db" filter="url(#drop-shadow)"/>
+                    </g>
+                    
+                    <!-- 中央控制键 -->
+                    <g id="control-buttons" transform="translate(400, 800)">
+                        <rect id="settings-button" x="0" y="0" width="80" height="30" rx="15" fill="#ecf0f1" class="svg-button" filter="url(#drop-shadow)"/>
+                        <text x="40" y="20" text-anchor="middle" fill="#2c3e50" font-size="12" pointer-events="none">设置</text>
+                        
+                        <rect id="start-pause-button" x="120" y="0" width="80" height="30" rx="15" fill="#2c3e50" class="svg-button" filter="url(#drop-shadow)"/>
+                        <text x="160" y="20" text-anchor="middle" fill="#ecf0f1" font-size="12" pointer-events="none">开始</text>
+                    </g>
+                `;
+                
+                return svg;
+            }
+        }
+
+        // 响应式处理器
+        class ResponsiveHandler {
+            constructor() {
+                this.baseWidth = 1000;
+                this.baseHeight = 900;
+                this.updateScale();
+                window.addEventListener('resize', () => this.updateScale());
+            }
+
+            updateScale() {
+                const viewportWidth = window.innerWidth;
+                const viewportHeight = window.innerHeight;
+                
+                const scaleX = viewportWidth / this.baseWidth;
+                const scaleY = viewportHeight / this.baseHeight;
+                let scale = Math.min(scaleX, scaleY);
+                
+                scale = scale * 0.95; // 5% 外边距
+                scale = Math.min(1.0, scale); // 最大缩放比例不超过 1.0
+                
+                const mainWrapper = document.getElementById('main-wrapper');
+                mainWrapper.style.transform = `scale(${scale})`;
+            }
+        }
+
+        // 全局函数
+        function openSettings() {
+            if (game.state === GAME_STATES.PLAYING) {
+                game.togglePause();
+            }
+            document.getElementById('settings-modal').style.display = 'flex';
+            game.playSound('choose');
+        }
+
+        function closeSettings() {
+            document.getElementById('settings-modal').style.display = 'none';
+            if (game.state === GAME_STATES.PAUSED) {
+                game.togglePause();
+            }
+            game.playSound('choose');
+        }
+
+        function startPauseGame() {
+            if (game.state === GAME_STATES.READY || game.state === GAME_STATES.GAME_OVER) {
+                game.startGame();
+            } else if (game.state === GAME_STATES.PLAYING || game.state === GAME_STATES.PAUSED) {
+                game.togglePause();
+            }
+        }
+
+        // 主游戏循环
+        function gameLoop() {
+            const currentTime = Date.now();
+            
+            // 更新游戏逻辑
+            game.update(currentTime);
+            
+            // 渲染背景
+            backgroundRenderer.render();
+            
+            // 渲染游戏
+            gameRenderer.render();
+            
+            // 继续循环
+            animationId = requestAnimationFrame(gameLoop);
+        }
+
+        // 初始化游戏
+        function initGame() {
+            // 创建游戏实例
+            game = new SnakeGame();
+            
+            // 创建渲染器
+            backgroundRenderer = new BackgroundRenderer();
+            gameRenderer = new GameRenderer();
+            
+            // 创建输入处理器
+            inputHandler = new InputHandler();
+            
+            // 创建响应式处理器
+            new ResponsiveHandler();
+            
+            // 生成SVG游戏机
+            const gameMachine = GameMachineGenerator.generate();
+            document.getElementById('game-container').insertBefore(gameMachine, document.getElementById('game-canvas'));
+            
+            // 设置SVG按钮事件
+            document.getElementById('settings-button').addEventListener('click', openSettings);
+            document.getElementById('start-pause-button').addEventListener('click', startPauseGame);
+            
+            // 设置方向键事件
+            ['up', 'down', 'left', 'right'].forEach(direction => {
+                const button = document.getElementById(`dpad-${direction}`);
+                if (button) {
+                    button.addEventListener('mousedown', () => {
+                        const directionMap = {
+                            'up': DIRECTIONS.UP,
+                            'down': DIRECTIONS.DOWN,
+                            'left': DIRECTIONS.LEFT,
+                            'right': DIRECTIONS.RIGHT
+                        };
+                        game.setDirection(directionMap[direction]);
+                        inputHandler.highlightDPadButton(direction);
+                        game.playSound('choose');
+                    });
+                    
+                    button.addEventListener('mouseup', () => {
+                        inputHandler.unhighlightDPadButton(direction);
+                    });
+                    
+                    button.addEventListener('mouseleave', () => {
+                        inputHandler.unhighlightDPadButton(direction);
+                    });
+                    
+                    // 触摸事件
+                    button.addEventListener('touchstart', (e) => {
+                        e.preventDefault();
+                        const directionMap = {
+                            'up': DIRECTIONS.UP,
+                            'down': DIRECTIONS.DOWN,
+                            'left': DIRECTIONS.LEFT,
+                            'right': DIRECTIONS.RIGHT
+                        };
+                        game.setDirection(directionMap[direction]);
+                        inputHandler.highlightDPadButton(direction);
+                        game.playSound('choose');
+                    });
+                    
+                    button.addEventListener('touchend', (e) => {
+                        e.preventDefault();
+                        inputHandler.unhighlightDPadButton(direction);
+                    });
+                }
+            });
+            
+            // 开始游戏循环
+            gameLoop();
+        }
+
+        // 页面加载完成后初始化游戏
+        document.addEventListener('DOMContentLoaded', initGame);
+    </script>
+</body>
+</html>
